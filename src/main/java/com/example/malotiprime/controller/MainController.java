@@ -12,6 +12,7 @@ import javafx.fxml.FXML;
 import javafx.scene.AccessibleRole;
 import javafx.scene.Node;
 import javafx.scene.Scene;
+import javafx.scene.control.CheckBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.PasswordField;
 import javafx.scene.control.ScrollPane;
@@ -57,6 +58,7 @@ public final class MainController {
             "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=2200&q=90";
     // Load the bundled effect once so each button click can play immediately.
     private static final AudioClip BUTTON_CLICK_SOUND = loadButtonClickSound();
+    private static final double DEFAULT_BRIGHTNESS = 50;
 
     @FXML
     private StackPane appRoot;
@@ -88,11 +90,16 @@ public final class MainController {
     private FadeTransition playerBackFade;
     private boolean playerPlaying;
     private boolean showingMyList;
+    private double brightnessPercent = DEFAULT_BRIGHTNESS;
+    private boolean buttonClickSoundMuted;
+    private StackPane settingsPopover;
+    private final ColorAdjust screenBrightness = new ColorAdjust();
 
     @FXML
     private void initialize() {
         shell = new BorderPane();
         shell.getStyleClass().add("app-shell");
+        shell.setEffect(screenBrightness);
         appRoot.getChildren().setAll(shell);
         try {
             embedServer = new YouTubeEmbedServer();
@@ -172,8 +179,14 @@ public final class MainController {
                 signedInEmail == null ? this::showLogin : this::showAccount);
         account.getStyleClass().add("sign-in-action");
 
+        Label settings = new Label("⚙");
+        settings.getStyleClass().add("icon-only-action");
+        settings.setAccessibleText("Settings");
+        settings.setTooltip(new Tooltip("Settings"));
+        setAccessibleAction(settings, this::toggleSettingsPopover);
+
         header.getChildren().addAll(brandLockup, home, movies, series, genres, myList,
-                spacer, search, account);
+                spacer, search, settings, account);
         updateActiveNavigation();
         header.widthProperty().addListener((observable, oldWidth, newWidth) -> {
             boolean compact = newWidth.doubleValue() < 1180;
@@ -912,6 +925,66 @@ public final class MainController {
         appRoot.getChildren().add(overlay);
     }
 
+    private void toggleSettingsPopover() {
+        if (settingsPopover != null && appRoot.getChildren().contains(settingsPopover)) {
+            dismissOverlay();
+            return;
+        }
+
+        Label heading = new Label("Display & sound");
+        heading.getStyleClass().add("section-title");
+
+        Label brightnessLabel = new Label("Brightness");
+        brightnessLabel.getStyleClass().add("settings-label");
+        Label brightnessValue = new Label(String.format("%.0f%%", brightnessPercent));
+        brightnessValue.getStyleClass().add("settings-value");
+        HBox brightnessHeading = new HBox(brightnessLabel, brightnessValue);
+        brightnessHeading.setAlignment(Pos.CENTER_LEFT);
+        HBox.setHgrow(brightnessLabel, Priority.ALWAYS);
+
+        Slider brightnessSlider = new Slider(0, 100, brightnessPercent);
+        brightnessSlider.setAccessibleText("App brightness");
+        brightnessSlider.getStyleClass().add("settings-slider");
+        brightnessSlider.valueProperty().addListener((observable, oldValue, newValue) -> {
+            brightnessPercent = newValue.doubleValue();
+            screenBrightness.setBrightness((brightnessPercent - DEFAULT_BRIGHTNESS) / 50);
+            brightnessValue.setText(String.format("%.0f%%", brightnessPercent));
+        });
+
+        Label brightnessHint = new Label("Adjusts this app's display.");
+        brightnessHint.getStyleClass().add("muted-text");
+        CheckBox muteButtonSound = new CheckBox("Mute button click sound");
+        muteButtonSound.setAccessibleText("Mute button click sound");
+        muteButtonSound.setSelected(buttonClickSoundMuted);
+        muteButtonSound.selectedProperty().addListener((observable, wasMuted, isMuted) ->
+                buttonClickSoundMuted = isMuted);
+        Label soundHint = new Label("Only affects Maloti Prime interface sounds.");
+        soundHint.getStyleClass().add("muted-text");
+
+        VBox card = new VBox(12, heading, brightnessHeading, brightnessSlider,
+                brightnessHint, muteButtonSound, soundHint);
+        card.getStyleClass().addAll("dialog-card", "settings-card");
+        StackPane overlay = new StackPane(card);
+        overlay.getStyleClass().add("settings-popover-overlay");
+        overlay.setAlignment(Pos.TOP_RIGHT);
+        overlay.setFocusTraversable(true);
+        overlay.setOnMouseClicked(event -> {
+            if (event.getTarget() == overlay) {
+                dismissOverlay();
+                event.consume();
+            }
+        });
+        overlay.setOnKeyPressed(event -> {
+            if (event.getCode() == KeyCode.ESCAPE) {
+                dismissOverlay();
+                event.consume();
+            }
+        });
+        settingsPopover = overlay;
+        appRoot.getChildren().add(overlay);
+        overlay.requestFocus();
+    }
+
     private void showScrollable(Node content) {
         showingMyList = false;
         ScrollPane scrollPane = new ScrollPane(content);
@@ -922,7 +995,10 @@ public final class MainController {
 
     private void dismissOverlay() {
         if (appRoot.getChildren().size() > 1) {
-            appRoot.getChildren().remove(appRoot.getChildren().size() - 1);
+            Node removed = appRoot.getChildren().remove(appRoot.getChildren().size() - 1);
+            if (removed == settingsPopover) {
+                settingsPopover = null;
+            }
         }
     }
 
@@ -990,7 +1066,7 @@ public final class MainController {
         return item;
     }
 
-    private static void setAccessibleAction(Label item, Runnable action) {
+    private void setAccessibleAction(Label item, Runnable action) {
         item.setAccessibleRole(AccessibleRole.BUTTON);
         item.setFocusTraversable(true);
         item.setOnMouseClicked(event -> {
@@ -1015,13 +1091,15 @@ public final class MainController {
     }
 
     // Keep sound playback centralized so mouse and keyboard activation feel consistent.
-    private static void runButtonAction(Runnable action) {
+    private void runButtonAction(Runnable action) {
         playButtonClickSound();
         action.run();
     }
 
-    private static void playButtonClickSound() {
-        BUTTON_CLICK_SOUND.play();
+    private void playButtonClickSound() {
+        if (!buttonClickSoundMuted) {
+            BUTTON_CLICK_SOUND.play();
+        }
     }
 
     private static String youtubeId(String url) {
