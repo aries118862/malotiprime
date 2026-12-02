@@ -30,3 +30,4 @@ Password: 123admin
 Navigation and action icons are bundled in `src/main/resources`; the hero and
 YouTube trailers and thumbnails require an internet connection. Playback is
 subject to YouTube availability and each video's embedding permissions.
+Clickable actions also play a short bundled sound effect; it works offline.

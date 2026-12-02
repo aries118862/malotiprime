@@ -1,6 +1,7 @@
 module com.example.malotiprime {
     requires javafx.controls;
     requires javafx.fxml;
+    requires javafx.media;
     requires javafx.web;
     requires transitive javafx.graphics;
     requires java.desktop;

@@ -32,6 +32,7 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
+import javafx.scene.media.AudioClip;
 import javafx.scene.shape.SVGPath;
 import javafx.scene.web.WebView;
 import javafx.concurrent.Worker;
@@ -54,6 +55,8 @@ public final class MainController {
     private static final Video FEATURED_VIDEO = DemoCatalog.videos().getFirst();
     private static final String HERO_IMAGE =
             "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=2200&q=90";
+    // Load the bundled effect once so each button click can play immediately.
+    private static final AudioClip BUTTON_CLICK_SOUND = loadButtonClickSound();
 
     @FXML
     private StackPane appRoot;
@@ -277,11 +280,13 @@ public final class MainController {
         card.setAccessibleText("Browse " + genre);
         card.setFocusTraversable(true);
         card.setOnMouseClicked(event -> {
+            playButtonClickSound();
             showGenre(genre);
             event.consume();
         });
         card.setOnKeyPressed(event -> {
             if (event.getCode() == KeyCode.ENTER || event.getCode() == KeyCode.SPACE) {
+                playButtonClickSound();
                 showGenre(genre);
                 event.consume();
             }
@@ -354,11 +359,13 @@ public final class MainController {
         title.setAccessibleRole(AccessibleRole.BUTTON);
         title.setFocusTraversable(true);
         title.setOnMouseClicked(event -> {
+            playButtonClickSound();
             playVideo(video);
             event.consume();
         });
         title.setOnKeyPressed(event -> {
             if (event.getCode() == KeyCode.ENTER || event.getCode() == KeyCode.SPACE) {
+                playButtonClickSound();
                 playVideo(video);
                 event.consume();
             }
@@ -369,7 +376,10 @@ public final class MainController {
         save.getStyleClass().add("save-action");
 
         card.getChildren().addAll(frame, title, details, save);
-        card.setOnMouseClicked(event -> playVideo(video));
+        card.setOnMouseClicked(event -> {
+            playButtonClickSound();
+            playVideo(video);
+        });
         return card;
     }
 
@@ -790,7 +800,8 @@ public final class MainController {
         Label close = navItem("Continue as guest", this::dismissOverlay);
         close.getStyleClass().add("form-link");
         email.setOnAction(event -> password.requestFocus());
-        password.setOnAction(event -> authenticate(email.getText(), password.getText(), feedback));
+        password.setOnAction(event -> runButtonAction(
+                () -> authenticate(email.getText(), password.getText(), feedback)));
         form.getChildren().addAll(title, note, emailLabel, email, passwordLabel, password,
                 hint, signIn, feedback, close);
         showOverlay(form, "");
@@ -983,15 +994,34 @@ public final class MainController {
         item.setAccessibleRole(AccessibleRole.BUTTON);
         item.setFocusTraversable(true);
         item.setOnMouseClicked(event -> {
-            action.run();
+            runButtonAction(action);
             event.consume();
         });
         item.setOnKeyPressed(event -> {
             if (event.getCode() == KeyCode.ENTER || event.getCode() == KeyCode.SPACE) {
-                action.run();
+                runButtonAction(action);
                 event.consume();
             }
         });
+    }
+
+    private static AudioClip loadButtonClickSound() {
+        var soundResource = MainController.class.getResource(
+                "/com/example/malotiprime/view/button-click.wav");
+        if (soundResource == null) {
+            throw new IllegalStateException("Missing bundled button click sound.");
+        }
+        return new AudioClip(soundResource.toExternalForm());
+    }
+
+    // Keep sound playback centralized so mouse and keyboard activation feel consistent.
+    private static void runButtonAction(Runnable action) {
+        playButtonClickSound();
+        action.run();
+    }
+
+    private static void playButtonClickSound() {
+        BUTTON_CLICK_SOUND.play();
     }
 
     private static String youtubeId(String url) {
