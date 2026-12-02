@@ -4,6 +4,7 @@ import com.example.malotiprime.model.DemoCatalog;
 import com.example.malotiprime.model.DemoCredentials;
 import com.example.malotiprime.model.Video;
 import com.example.malotiprime.service.YouTubeEmbedServer;
+import javafx.animation.FadeTransition;
 import javafx.animation.PauseTransition;
 import javafx.animation.RotateTransition;
 import javafx.application.Platform;
@@ -14,12 +15,15 @@ import javafx.scene.Scene;
 import javafx.scene.control.Label;
 import javafx.scene.control.PasswordField;
 import javafx.scene.control.ScrollPane;
+import javafx.scene.control.Slider;
 import javafx.scene.control.TextField;
 import javafx.scene.control.Tooltip;
 import javafx.scene.effect.ColorAdjust;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
 import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
+import javafx.scene.input.MouseEvent;
 import javafx.scene.input.ScrollEvent;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.FlowPane;
@@ -28,6 +32,7 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
+import javafx.scene.shape.SVGPath;
 import javafx.scene.web.WebView;
 import javafx.concurrent.Worker;
 import javafx.geometry.Insets;
@@ -69,7 +74,15 @@ public final class MainController {
     private Stage fullscreenStage;
     private RotateTransition loadingAnimation;
     private Label playerToggle;
-    private Label playerToggleIcon;
+    private Node playerToggleIcon;
+    private HBox playerControls;
+    private Label playerBackToggle;
+    private Label playerFullscreenToggle;
+    private Slider playerVolume;
+    private PauseTransition playerControlsHideDelay;
+    private FadeTransition playerControlsFade;
+    private FadeTransition playerFullscreenFade;
+    private FadeTransition playerBackFade;
     private boolean playerPlaying;
     private boolean showingMyList;
 
@@ -393,27 +406,50 @@ public final class MainController {
         playerPage.getStyleClass().add("player-page");
         VBox details = new VBox(12);
         details.getStyleClass().add("player-details");
-        Label back = navItem("‹  Back to browse", this::showCatalog);
         Label title = new Label(video.title());
         title.getStyleClass().add("section-title");
         Label description = new Label(video.description());
         description.getStyleClass().add("muted-text");
 
-        playerToggleIcon = new Label("▶");
-        playerToggle = actionLabel("Play trailer", playerToggleIcon, this::togglePlayerPlayback);
-        playerToggle.getStyleClass().add("primary-action");
-        Label fullscreen = actionLabel("⛶", new Label(), this::togglePlayerFullscreen);
-        fullscreen.setAccessibleText("Toggle full-screen playback");
-        fullscreen.setTooltip(new Tooltip("Full screen"));
-        fullscreen.getStyleClass().add("secondary-action");
+        playerToggleIcon = playerIcon(false);
+        playerToggle = actionLabel("", playerToggleIcon, this::togglePlayerPlayback);
+        playerToggle.setAccessibleText("Play video");
+        playerToggle.setTooltip(new Tooltip("Play"));
+        playerToggle.getStyleClass().add("player-control-button");
+        Label volumeLabel = new Label("Volume");
+        volumeLabel.getStyleClass().add("player-volume-label");
+        playerVolume = new Slider(0, 100, 100);
+        playerVolume.setAccessibleText("Video volume");
+        playerVolume.setPrefWidth(130);
+        playerVolume.valueProperty().addListener((observable, oldValue, newValue) -> {
+            if (currentPlayer != null) {
+                try {
+                    currentPlayer.getEngine().executeScript(
+                            "setPlayerVolume(" + newValue.intValue() + ")");
+                } catch (RuntimeException ignored) {
+                }
+            }
+        });
+        playerFullscreenToggle = actionLabel("", fullscreenIcon(), this::togglePlayerFullscreen);
+        playerFullscreenToggle.setAccessibleText("Toggle full-screen playback");
+        playerFullscreenToggle.setTooltip(new Tooltip("Full screen"));
+        playerFullscreenToggle.getStyleClass().add("fullscreen-control-button");
+        playerBackToggle = actionLabel("", backIcon(), this::showCatalog);
+        playerBackToggle.setAccessibleText("Back to browse");
+        playerBackToggle.setTooltip(new Tooltip("Back to browse"));
+        playerBackToggle.getStyleClass().add("player-navigation-button");
+        playerControls = new HBox(16, playerToggle, volumeLabel, playerVolume);
+        playerControls.getStyleClass().add("player-controls-overlay");
+        playerControls.setAlignment(Pos.CENTER_LEFT);
+        playerControls.setMaxWidth(Double.MAX_VALUE);
         Label save = myListAction(video);
         save.getStyleClass().add("secondary-action");
-        HBox controls = new HBox(12, playerToggle, fullscreen, save);
+        HBox controls = new HBox(12, save);
         controls.setAlignment(Pos.CENTER_LEFT);
         Label qualityHint = new Label(
                 "Use the YouTube settings gear for video quality options when available.");
         qualityHint.getStyleClass().add("muted-text");
-        details.getChildren().addAll(back, title, description, controls);
+        details.getChildren().addAll(title, description, controls);
         details.getChildren().add(qualityHint);
 
         playerFrame = new StackPane();
@@ -431,7 +467,15 @@ public final class MainController {
         VBox loading = new VBox(10, spinner, loadingText);
         loading.setAlignment(Pos.CENTER);
         loading.getStyleClass().add("player-loading");
-        playerFrame.getChildren().addAll(player, loading);
+        playerFrame.getChildren().addAll(
+            player, loading, playerControls, playerFullscreenToggle, playerBackToggle);
+        StackPane.setAlignment(playerControls, Pos.BOTTOM_LEFT);
+        StackPane.setAlignment(playerFullscreenToggle, Pos.BOTTOM_RIGHT);
+        StackPane.setAlignment(playerBackToggle, Pos.TOP_LEFT);
+        StackPane.setMargin(playerFullscreenToggle, new Insets(0, 20, 20, 0));
+        StackPane.setMargin(playerBackToggle, new Insets(20, 0, 0, 20));
+        playerFrame.addEventFilter(MouseEvent.MOUSE_MOVED, event -> revealPlayerControls());
+        playerFrame.addEventFilter(KeyEvent.KEY_PRESSED, this::handlePlayerKey);
         playerPage.setCenter(playerFrame);
         playerPage.setBottom(details);
         shell.setCenter(playerPage);
@@ -441,8 +485,16 @@ public final class MainController {
         loadingAnimation.setByAngle(360);
         loadingAnimation.setCycleCount(RotateTransition.INDEFINITE);
         loadingAnimation.play();
+        playerControlsHideDelay = new PauseTransition(Duration.seconds(3));
+        playerControlsHideDelay.setOnFinished(event -> fadePlayerControls(false));
+        playerControlsFade = new FadeTransition(Duration.millis(250), playerControls);
+        playerFullscreenFade = new FadeTransition(Duration.millis(250), playerFullscreenToggle);
+        playerBackFade = new FadeTransition(Duration.millis(250), playerBackToggle);
         player.getEngine().getLoadWorker().stateProperty().addListener((observable, oldState, state) -> {
             if (state == Worker.State.SUCCEEDED) {
+                if (currentPlayer == player && playerVolume != null) {
+                    player.getEngine().executeScript("setPlayerVolume(" + playerVolume.getValue() + ")");
+                }
                 PauseTransition delay = new PauseTransition(Duration.seconds(1.1));
                 delay.setOnFinished(event -> {
                     if (currentPlayer == player) {
@@ -474,11 +526,98 @@ public final class MainController {
         try {
             currentPlayer.getEngine().executeScript("sendPlayerCommand('" + command + "')");
             playerPlaying = startPlayback;
-            playerToggle.setText(startPlayback ? "Pause trailer" : "Play trailer");
-            playerToggleIcon.setText(startPlayback ? "Ⅱ" : "▶");
+            playerToggleIcon = playerIcon(startPlayback);
+            playerToggle.setGraphic(playerToggleIcon);
+            playerToggle.setAccessibleText(startPlayback ? "Pause video" : "Play video");
+            playerToggle.setTooltip(new Tooltip(startPlayback ? "Pause" : "Play"));
+            if (startPlayback) {
+                playerControlsHideDelay.playFromStart();
+            } else {
+                playerControlsHideDelay.stop();
+                fadePlayerControls(true);
+            }
         } catch (RuntimeException exception) {
             showStatus("The YouTube player is not ready yet. Try again in a moment.", true);
         }
+    }
+
+    private static SVGPath playerIcon(boolean playing) {
+        SVGPath icon = new SVGPath();
+        icon.setContent(playing
+                ? "M6 4h4v16H6zM14 4h4v16h-4z"
+                : "M6 3.5L20 12 6 20.5Z");
+        icon.getStyleClass().add("player-control-icon");
+        return icon;
+    }
+
+    private static SVGPath fullscreenIcon() {
+        SVGPath icon = new SVGPath();
+        icon.setContent("M3 9V3h6v2H5v4H3zm12-6h6v6h-2V5h-4V3z"
+                + "M3 15h2v4h4v2H3v-6zm16 4v-4h2v6h-6v-2h4z");
+        icon.getStyleClass().add("fullscreen-control-icon");
+        return icon;
+    }
+
+    private static SVGPath backIcon() {
+        SVGPath icon = new SVGPath();
+        icon.setContent("M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z");
+        icon.getStyleClass().add("player-navigation-icon");
+        return icon;
+    }
+
+    private void handlePlayerKey(KeyEvent event) {
+        if (currentPlayer == null || playerControls == null) {
+            return;
+        }
+        switch (event.getCode()) {
+            case UP -> playerVolume.setValue(Math.min(100, playerVolume.getValue() + 5));
+            case DOWN -> playerVolume.setValue(Math.max(0, playerVolume.getValue() - 5));
+            case RIGHT -> seekPlayer(10);
+            case LEFT -> seekPlayer(-10);
+            default -> { return; }
+        }
+        revealPlayerControls();
+        event.consume();
+    }
+
+    private void seekPlayer(int seconds) {
+        if (currentPlayer == null) {
+            return;
+        }
+        try {
+            currentPlayer.getEngine().executeScript("seekPlayerBy(" + seconds + ")");
+        } catch (RuntimeException exception) {
+            showStatus("The YouTube player is not ready yet. Try again in a moment.", true);
+        }
+    }
+
+    private void revealPlayerControls() {
+        if (playerControls == null) {
+            return;
+        }
+        fadePlayerControls(true);
+        if (playerPlaying && playerControlsHideDelay != null) {
+            playerControlsHideDelay.playFromStart();
+        }
+    }
+
+    private void fadePlayerControls(boolean visible) {
+        fadeOverlayNode(playerControls, playerControlsFade, visible);
+        fadeOverlayNode(playerFullscreenToggle, playerFullscreenFade, visible);
+        fadeOverlayNode(playerBackToggle, playerBackFade, visible);
+    }
+
+    private static void fadeOverlayNode(Node node, FadeTransition transition, boolean visible) {
+        if (node == null || transition == null) {
+            return;
+        }
+        transition.stop();
+        transition.setToValue(visible ? 1 : 0);
+        transition.setOnFinished(event -> node.setMouseTransparent(!visible));
+        if (visible) {
+            node.setMouseTransparent(false);
+        }
+        transition.playFromStart();
     }
 
     private void togglePlayerFullscreen() {
@@ -492,12 +631,20 @@ public final class MainController {
 
         fullscreenContainer = new StackPane();
         fullscreenContainer.getStyleClass().add("fullscreen-player");
-        playerFrame.getChildren().remove(currentPlayer);
+        playerFrame.getChildren().removeAll(
+            currentPlayer, playerControls, playerFullscreenToggle, playerBackToggle);
+        fullscreenContainer.addEventFilter(KeyEvent.KEY_PRESSED, this::handlePlayerKey);
+        fullscreenContainer.addEventFilter(MouseEvent.MOUSE_MOVED,
+            event -> revealPlayerControls());
         Label exit = actionLabel("×", new Label(), this::exitPlayerFullscreen);
         exit.setAccessibleText("Exit full-screen playback");
         exit.setTooltip(new Tooltip("Exit full screen"));
         exit.getStyleClass().add("fullscreen-exit-action");
-        fullscreenContainer.getChildren().addAll(currentPlayer, exit);
+        fullscreenContainer.getChildren().addAll(
+            currentPlayer, playerControls, playerFullscreenToggle, playerBackToggle, exit);
+        StackPane.setAlignment(playerControls, Pos.BOTTOM_LEFT);
+        StackPane.setAlignment(playerFullscreenToggle, Pos.BOTTOM_RIGHT);
+        StackPane.setAlignment(playerBackToggle, Pos.TOP_LEFT);
         StackPane.setAlignment(exit, Pos.TOP_RIGHT);
 
         fullscreenStage = new Stage(StageStyle.UNDECORATED);
@@ -507,6 +654,9 @@ public final class MainController {
         fullscreenStage.setScene(scene);
         fullscreenStage.setFullScreenExitHint("Press Esc to exit full screen");
         StackPane.setMargin(exit, new Insets(18));
+        StackPane.setMargin(playerControls, new Insets(0, 0, 22, 22));
+        StackPane.setMargin(playerFullscreenToggle, new Insets(0, 22, 22, 0));
+        StackPane.setMargin(playerBackToggle, new Insets(22, 0, 0, 22));
         Stage activeStage = fullscreenStage;
         fullscreenStage.fullScreenProperty().addListener((observable, wasFullScreen, isFullScreen) -> {
             if (!isFullScreen && fullscreenStage == activeStage) {
@@ -521,11 +671,15 @@ public final class MainController {
         Stage stage = fullscreenStage;
         fullscreenStage = null;
         if (fullscreenContainer != null) {
-            fullscreenContainer.getChildren().remove(currentPlayer);
+                fullscreenContainer.getChildren().removeAll(
+                        currentPlayer, playerControls, playerFullscreenToggle, playerBackToggle);
             fullscreenContainer = null;
         }
         if (currentPlayer != null && playerFrame != null) {
             playerFrame.getChildren().add(0, currentPlayer);
+            playerFrame.getChildren().add(playerControls);
+            playerFrame.getChildren().add(playerFullscreenToggle);
+            playerFrame.getChildren().add(playerBackToggle);
         }
         if (stage != null) {
             stage.close();
@@ -554,6 +708,19 @@ public final class MainController {
             loadingAnimation.stop();
             loadingAnimation = null;
         }
+        if (playerControlsHideDelay != null) {
+            playerControlsHideDelay.stop();
+            playerControlsHideDelay = null;
+        }
+        if (playerControlsFade != null) {
+            playerControlsFade.stop();
+        }
+        if (playerFullscreenFade != null) {
+            playerFullscreenFade.stop();
+        }
+        if (playerBackFade != null) {
+            playerBackFade.stop();
+        }
         if (currentPlayer != null) {
             currentPlayer.getEngine().load("about:blank");
             currentPlayer = null;
@@ -561,6 +728,13 @@ public final class MainController {
         playerFrame = null;
         playerToggle = null;
         playerToggleIcon = null;
+        playerControls = null;
+        playerBackToggle = null;
+        playerFullscreenToggle = null;
+        playerVolume = null;
+        playerControlsFade = null;
+        playerFullscreenFade = null;
+        playerBackFade = null;
         playerPlaying = false;
     }
 

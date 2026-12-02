@@ -55,7 +55,7 @@ public final class YouTubeEmbedServer implements AutoCloseable {
         String parameters = background
                 ? "?autoplay=1&mute=1&controls=0&loop=1&playlist=" + videoId
                     + "&playsinline=1&rel=0&modestbranding=1&iv_load_policy=3"
-                : "?autoplay=0&controls=1&fs=0&rel=0&playsinline=1";
+                : "?autoplay=0&controls=0&fs=0&rel=0&playsinline=1";
         parameters += "&enablejsapi=1";
         parameters += "&origin=" + URLEncoder.encode(pageOrigin, StandardCharsets.UTF_8);
         String frameStyle = background
@@ -67,18 +67,20 @@ public final class YouTubeEmbedServer implements AutoCloseable {
                 + "html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000}"
                 + "iframe{" + frameStyle + "border:0}</style></head><body>"
                 + "<script>var frameReady=false;var pendingCommand=null;"
-                + "function postPlayerCommand(command){var frame=document.getElementById('player');"
-                + "if(frame&&frame.contentWindow){frame.contentWindow.postMessage("
-                + "JSON.stringify({event:'command',func:command,args:[]}), '*');}}"
-                + "function sendPlayerCommand(command){if(frameReady){postPlayerCommand(command);}"
-                + "else{pendingCommand=command;}}"
-                + "function onPlayerFrameLoad(){frameReady=true;if(pendingCommand){"
-                + "postPlayerCommand(pendingCommand);pendingCommand=null;}}</script>"
+                + "var youtubePlayer=null;var requestedVolume=100;"
+                + "function onYouTubeIframeAPIReady(){youtubePlayer=new YT.Player('player',"
+                + "{events:{onReady:function(){frameReady=true;youtubePlayer.setVolume(requestedVolume);"
+                + "if(pendingCommand){youtubePlayer[pendingCommand]();pendingCommand=null;}}}});}"
+                + "function sendPlayerCommand(command){if(youtubePlayer&&frameReady){"
+                + "youtubePlayer[command]();}else{pendingCommand=command;}}"
+                + "function setPlayerVolume(value){requestedVolume=value;"
+                + "if(youtubePlayer){youtubePlayer.setVolume(value);}}"
+                + "function seekPlayerBy(seconds){if(youtubePlayer){youtubePlayer.seekTo("
+                + "Math.max(0,youtubePlayer.getCurrentTime()+seconds),true);}}</script>"
                 + "<iframe id='player' src='https://www.youtube-nocookie.com/embed/" + videoId + parameters
                 + "' title='YouTube video player' allow='autoplay; encrypted-media; "
-                + "picture-in-picture; web-share; fullscreen' referrerpolicy='origin' allowfullscreen "
-                + "onload='onPlayerFrameLoad()'>"
-                + "</iframe></body></html>";
+                + "picture-in-picture; web-share; fullscreen' referrerpolicy='origin' allowfullscreen>"
+                + "</iframe><script src='https://www.youtube.com/iframe_api'></script></body></html>";
         byte[] response = html.getBytes(StandardCharsets.UTF_8);
         exchange.getResponseHeaders().set("Content-Type", "text/html; charset=utf-8");
         exchange.getResponseHeaders().set("Referrer-Policy", "origin");

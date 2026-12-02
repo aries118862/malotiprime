@@ -20,11 +20,13 @@ class YouTubeEmbedServerTest {
 
             assertTrue(html.contains("https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ"));
             assertTrue(html.contains("enablejsapi=1"));
-            assertTrue(html.contains("controls=1"));
+            assertTrue(html.contains("controls=0"));
             assertTrue(html.contains("fs=0"));
             assertTrue(html.contains("allowfullscreen"));
             assertTrue(html.contains("sendPlayerCommand"));
-            assertTrue(html.contains("onPlayerFrameLoad()"));
+            assertTrue(html.contains("setPlayerVolume"));
+            assertTrue(html.contains("seekPlayerBy"));
+            assertTrue(html.contains("https://www.youtube.com/iframe_api"));
         }
     }
 
